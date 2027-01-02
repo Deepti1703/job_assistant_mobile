@@ -95,3 +95,10 @@ export async function clearTokens(): Promise<void> {
 export async function hasAccessToken(): Promise<boolean> {
   return Boolean(await SecureStore.getItemAsync(ACCESS_TOKEN_KEY));
 }
+
+export async function verifyEmail(token: string): Promise<any> {
+  return api(
+    `/api/v1/auth/verify-email?token=${encodeURIComponent(token)}`,
+    { method: 'GET' }
+  );
+}
