@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
+  KeyboardAvoidingView,
   Linking,
   Pressable,
   RefreshControl,
@@ -22,6 +23,7 @@ import {
   hasAccessToken,
   saveTokens,
   setApiUrl,
+  verifyEmail,
 } from './src/api';
 import {
   approveApplicationFinal as sendFinalApproval,
@@ -32,6 +34,7 @@ import {
   uploadResume,
 } from './src/workflows';
 import * as SecureStore from 'expo-secure-store';
+import { Ionicons } from '@expo/vector-icons';
 
 type Tab = 'Home' | 'Jobs' | 'Saved' | 'Applications' | 'Resumes' | 'Assistant' | 'Notifications' | 'Preferences' | 'Profile';
 type ApiItem = Record<string, any>;
@@ -42,16 +45,59 @@ export default function App() {
   const [authenticated, setAuthenticated] = useState(false);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    hasAccessToken().then(setAuthenticated).finally(() => setLoading(false));
+  const handleVerificationLink = useCallback(async (url: string | null | undefined) => {
+    if (!url) return;
+
+    try {
+      const parsedUrl = new URL(url);
+      const token = parsedUrl.searchParams.get('token');
+
+      if (!token) return;
+
+      const result = await verifyEmail(token);
+
+      Alert.alert(
+        'Email verified',
+        result.message || 'Your email is verified. You can now sign in.'
+      );
+    } catch (cause) {
+      Alert.alert(
+        'Verification failed',
+        cause instanceof Error ? cause.message : 'Please try again.'
+      );
+    }
   }, []);
 
+  useEffect(() => {
+    hasAccessToken()
+      .then(setAuthenticated)
+      .finally(() => setLoading(false));
+
+    Linking.getInitialURL().then((url) => {
+      if (url) {
+        handleVerificationLink(url);
+      }
+    });
+
+    const subscription = Linking.addEventListener('url', ({ url }) => {
+      void handleVerificationLink(url);
+    });
+
+    return () => subscription.remove();
+  }, [handleVerificationLink]);
+
   if (loading) {
-    return <Centered><ActivityIndicator size="large" color="#3157d5" /></Centered>;
+    return (
+      <Centered>
+        <ActivityIndicator size="large" color="#3157d5" />
+      </Centered>
+    );
   }
+
   if (!authenticated) {
     return <Login onLogin={() => setAuthenticated(true)} />;
   }
+
   return <Workspace onLogout={() => setAuthenticated(false)} />;
 }
 
@@ -86,7 +132,7 @@ function Login({ onLogin }: { onLogin: () => void }) {
           method: 'POST',
           body: JSON.stringify({ email, password, full_name: fullName.trim() }),
         });
-        setError(result.message || 'Account created. Sign in to continue.');
+        setError('Account created successfully! Please check your email and click the verification link before signing in.');
         setRegistering(false);
         return;
       }
@@ -103,22 +149,89 @@ function Login({ onLogin }: { onLogin: () => void }) {
     }
   }
 
+  
   return (
     <SafeAreaView style={styles.authScreen}>
-      <Text style={styles.brand}>Job Assistant</Text>
-      <Text style={styles.heading}>{registering ? 'Create your account' : 'Welcome back'}</Text>
-      <Text style={styles.muted}>Sign in to sync your job search across your devices.</Text>
-      <Field label="Backend URL" value={backendUrl} onChangeText={setBackendUrl} autoCapitalize="none" />
-      <Text style={styles.hint}>Use your computer’s LAN IP on a physical phone. The default works with the Android emulator.</Text>
-      {registering ? <Field label="Full name" value={fullName} onChangeText={setFullName} /> : null}
-      <Field label="Email" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" />
-      <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry />
-      {error ? <Text style={styles.error}>{error}</Text> : null}
-      <ActionButton title={busy ? 'Please wait…' : registering ? 'Create account' : 'Sign in'} onPress={submit} disabled={busy} />
-      <Pressable onPress={() => setRegistering(!registering)}>
-        <Text style={styles.link}>{registering ? 'Already have an account? Sign in' : 'New here? Create an account'}</Text>
-      </Pressable>
-      <Text style={styles.hint}>Password reset and email verification are unavailable until delivery is configured.</Text>
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior="padding"
+      >
+        <ScrollView
+          contentContainerStyle={{
+            flexGrow: 1,
+            justifyContent: 'center',
+            paddingVertical: 25,
+          }}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          <Text style={styles.brand}>Job Assistant</Text>
+
+          <Text style={styles.heading}>
+            {registering ? 'Create your account' : 'Welcome back'}
+          </Text>
+
+          <Text style={styles.muted}>
+            Sign in to sync your job search across your devices.
+          </Text>
+
+          <Field
+            label="Backend URL"
+            value={backendUrl}
+            onChangeText={setBackendUrl}
+            autoCapitalize="none"
+          />
+
+          <Text style={styles.hint}>
+            Use your computer’s LAN IP on a physical phone. The default works with the Android emulator.
+          </Text>
+
+          {registering ? (
+            <Field
+              label="Full name"
+              value={fullName}
+              onChangeText={setFullName}
+            />
+          ) : null}
+
+          <Field
+            label="Email"
+            value={email}
+            onChangeText={setEmail}
+            keyboardType="email-address"
+            autoCapitalize="none"
+          />
+
+          <Field
+            label="Password"
+            value={password}
+            onChangeText={setPassword}
+            secureTextEntry
+          />
+
+          {error ? <Text style={styles.error}>{error}</Text> : null}
+
+          <ActionButton
+            title={
+              busy
+                ? 'Please wait…'
+                : registering
+                ? 'Create account'
+                : 'Sign in'
+            }
+            onPress={submit}
+            disabled={busy}
+          />
+
+          <Pressable onPress={() => setRegistering(!registering)}>
+            <Text style={styles.link}>
+              {registering
+                ? 'Already have an account? Sign in'
+                : 'New here? Create an account'}
+            </Text>
+          </Pressable>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
@@ -741,11 +854,48 @@ function Profile() {
   );
 }
 
+
 function Field({ label, ...props }: React.ComponentProps<typeof TextInput> & { label: string }) {
+  const [showPassword, setShowPassword] = useState(false);
+
+  const isPassword = props.secureTextEntry === true;
+
   return (
     <View style={styles.field}>
       <Text style={styles.label}>{label}</Text>
-      <TextInput {...props} placeholder={label} placeholderTextColor="#7b8498" style={[styles.input, props.multiline && styles.multiline]} />
+
+      <View>
+        <TextInput
+          {...props}
+          secureTextEntry={isPassword ? !showPassword : false}
+          placeholder={label}
+          placeholderTextColor="#7b8498"
+          style={[
+            styles.input,
+            props.multiline && styles.multiline,
+            isPassword && { paddingRight: 55 },
+          ]}
+        />
+
+        {isPassword && (
+          <Pressable
+            onPress={() => setShowPassword(!showPassword)}
+            style={{
+              position: 'absolute',
+              right: 15,
+              top: 0,
+              bottom: 0,
+              justifyContent: 'center',
+            }}
+          >
+            <Ionicons
+              name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+              size={22}
+              color="#7b8498"
+            />
+          </Pressable>
+        )}
+      </View>
     </View>
   );
 }

@@ -9,6 +9,7 @@
     "test": "jest --runInBand"
   },
   "dependencies": {
+    "@expo/vector-icons": "^15.0.2",
     "@react-navigation/native": "latest",
     "@react-navigation/native-stack": "latest",
     "expo": "~58.1.5",
